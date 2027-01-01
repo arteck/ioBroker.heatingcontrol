@@ -95,7 +95,9 @@ Features:
 * number of profiles = if you need more then on profile increase that value. You can then select which profile will be used.
 * number of periods = define how many daily sections with different temperature you need. As more you set as more datapoints will be created. Better to use a low value (e.g. 5)
 * "public holiday like sunday = if you want to set target temperatures on public holiday like sunday enable that option. Otherwise public holiday settings are the same as on normal days
-* HeatingPeriod = start and end date of heating period. Used to set "HeatingPeriodActive" 
+* HeatingPeriod = start and end date of heating period. Used to set `HeatingPeriodActive`.
+* HeatingPeriodAsDP = disabled by default. When enabled together with `UseFixHeatingPeriod`, `FixHeatingPeriodStart` and `FixHeatingPeriodEnd` supply the dates for the initial status calculation and cron schedule. The default period is `01.10` through `31.03`; datapoint values contain day and month only (no year). One or two digits are accepted for each, with a dot, comma, slash, hyphen, or whitespace separator and an optional trailing dot. Valid changes immediately reschedule the heating-period cron jobs and recalculate `HeatingPeriodActive`. The `info.FixHeatingPeriodStart` and `info.FixHeatingPeriodEnd` states show the active values. Existing date states are retained but become read-only and are ignored when either `UseFixHeatingPeriod` or `HeatingPeriodAsDP` is disabled. See [issue #953](https://github.com/rg-engineering/ioBroker.heatingcontrol/issues/953) and its [implementation plan](docs/implementation-plan-issue-953.md).
+* Room and function selections in Room Settings are Admin UI preferences; they do not modify adapter configuration, while edits to room settings are still saved.
 
 
 
@@ -292,10 +294,17 @@ When the adapter crashes or an other Code error happens, this error message that
   Placeholder for the next version (at the beginning of the line):
   ### **WORK IN PROGRESS**
 --->
-### **WORK IN PROGRESS**
+### 3.4.3 (2026-12-31)
+* (René, copilot) bug fix issue #953: HeatingPeriod configuration from datapoints
+
+### 3.4.2 (2026-12-22)
+* (René) bug fix unit tests
 * (GermanBluefox) Added the message "help": a description of the profiles, states and all messages for AI agents (e.g. pi-agent), and common.supportedMessages.help
 * (GermanBluefox) Fixed: the messages "listRooms" and "listFunctions" now answer (with an error, they are no longer implemented) and "Test" answers, so the sender no longer waits forever
-* (arteck) fix ovveride start
+* (arteck) Fix updating active overrides when temperature or duration changes; add preset duration choices.
+* (René) dependencies updated
+* (Copilot) Use theme-aware tab colors and shared baseline and scrollbar styles in the admin UI.
+* (Copilot) Improve tab layout on narrow screens and align loading and OID controls with the active theme.
 
 ### 3.3.1 (2026-09-12)
 * (René) dependencies updated
@@ -329,21 +338,12 @@ When the adapter crashes or an other Code error happens, this error message that
 * (Eistee82 + Claude Opus 4.6) simplify redundant null check in main.js (#805)
 * (Eistee82 + Claude Opus 4.6) fix typo in error message: userTage → userTag (#808)
 
-### 3.1.3 (2026-04-11)
-* (René) fix in migrate data: wait, until room list is available and check if room list is empty, otherwise do not migrate data to avoid removing rooms
-* (René) changelog_old.md added
-
-### 3.1.1 (2026-04-08)
-* (René) some logs in migrate data
-* (René) issue #781: fix upload configuration
-
-
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 
 ## License
 MIT License
 
-Copyright (c) 2019-2026 René G. <info@rg-engineering.eu>
+Copyright (c) 2019-2027 René G. <info@rg-engineering.eu>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

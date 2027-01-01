@@ -4,7 +4,7 @@
 import React from 'react';
 import { ThemeProvider, StyledEngineProvider } from '@mui/material/styles';
 
-import { AppBar, Tabs, Tab } from '@mui/material';
+import { AppBar, Tabs, Tab, CssBaseline } from "@mui/material";
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
@@ -19,6 +19,7 @@ import {
     type GenericAppProps,
     type GenericAppState,
     AdminConnection,
+    ScrollbarStyles,
 } from '@iobroker/gui-components';
 
 
@@ -45,6 +46,10 @@ import zhCnLang from './i18n/zh-cn.json';
 import type { HeatingControlAdapterConfig } from "./types";
 import LegacyMigrator from './MigrateData';
 
+function isModernTheme(theme: IobTheme): boolean {
+    return theme.name === "modernLight" || theme.name === "modernDark";
+}
+
 const styles: Record<string, any> = {
     tabContent: {
         padding: 10,
@@ -56,11 +61,14 @@ const styles: Record<string, any> = {
         height: 'calc(100% - 64px - 48px - 20px - 38px)',
         overflow: 'auto',
     },
+    tab: (theme: IobTheme): React.CSSProperties => ({
+        color: isModernTheme(theme) ? theme.palette.text.secondary : theme.palette.primary.contrastText,
+    }),
     selected: (theme: IobTheme): React.CSSProperties => ({
-        color: theme.palette.mode === 'dark' ? undefined : '#FFF !important',
+        color: isModernTheme(theme) ? theme.palette.primary.main : theme.palette.primary.contrastText,
     }),
     indicator: (theme: IobTheme): React.CSSProperties => ({
-        backgroundColor: theme.palette.mode === 'dark' ? theme.palette.secondary.main : '#FFF',
+        backgroundColor: isModernTheme(theme) ? theme.palette.primary.main : theme.palette.secondary.main,
     }),
 };
 
@@ -104,7 +112,14 @@ interface AppState extends GenericAppState {
     functions: Record<string, ioBroker.EnumObject> | null;
     alive: boolean;
     systemConfig: ioBroker.SystemConfigObject | null;
+    roomSettingsSelectedRoom: string;
+    roomSettingsSelectedFunction: string;
 }
+
+type LegacyRoomSettingsSelectors = {
+    roomSelector?: unknown;
+    functionSelector?: unknown;
+};
 
 class App extends GenericApp<GenericAppProps, AppState> {
 
@@ -149,6 +164,8 @@ class App extends GenericApp<GenericAppProps, AppState> {
             rooms: null,
             alive: false,
             systemConfig: null,
+            roomSettingsSelectedRoom: '',
+            roomSettingsSelectedFunction: '',
         };
     }
 
@@ -171,6 +188,11 @@ class App extends GenericApp<GenericAppProps, AppState> {
     async onConnectionReady(): Promise<void> {
         super.onConnectionReady();
         const selectedTab = window.localStorage.getItem(`heatingcontrol.${this.instance}.selectedTab`) || 'main_settings';
+        const legacySelectors = this.state.native as (ioBroker.AdapterConfig & LegacyRoomSettingsSelectors) | null;
+        const selectedRoom = window.localStorage.getItem(`heatingcontrol.${this.instance}.roomSettings.selectedRoom`)
+            ?? (typeof legacySelectors?.roomSelector === 'string' ? legacySelectors.roomSelector : '');
+        const selectedFunction = window.localStorage.getItem(`heatingcontrol.${this.instance}.roomSettings.selectedFunction`)
+            ?? (typeof legacySelectors?.functionSelector === 'string' ? legacySelectors.functionSelector : '');
 
         //void this.socket.getEnums('rooms').then(rooms => this.setState({ moreLoaded: true, rooms }));
         //void this.socket.getEnums('functions').then(functions => this.setState({ moreLoaded: true, functions }));
@@ -185,7 +207,13 @@ class App extends GenericApp<GenericAppProps, AppState> {
 
         const systemConfig = await this.socket.getSystemConfig();
         const aliveState = await this.socket.getState(`system.adapter.heatingcontrol.${this.instance}.alive`);
-        this.setState({ alive: !!aliveState?.val, selectedTab, systemConfig });
+        this.setState({
+            alive: !!aliveState?.val,
+            selectedTab,
+            systemConfig,
+            roomSettingsSelectedRoom: selectedRoom,
+            roomSettingsSelectedFunction: selectedFunction,
+        });
         await this.socket.subscribeState(`system.adapter.heatingcontrol.${this.instance}.alive`, this.onAliveChanged);
 
         // Migration auslagern - ruft LegacyMigrator.migrate auf
@@ -214,10 +242,32 @@ class App extends GenericApp<GenericAppProps, AppState> {
         }
     };
 
+    private removeLegacyRoomSettingsSelectors(native: ioBroker.AdapterConfig): ioBroker.AdapterConfig {
+        const cleanNative = { ...native } as ioBroker.AdapterConfig & LegacyRoomSettingsSelectors;
+        delete cleanNative.roomSelector;
+        delete cleanNative.functionSelector;
+        return cleanNative;
+    }
+
+    handleNativeChange = (native: ioBroker.AdapterConfig): void => {
+        const cleanNative = this.removeLegacyRoomSettingsSelectors(native);
+        this.setState({ native: cleanNative, changed: this.getIsChanged(cleanNative) });
+    };
+
+    handleSelectedRoomChange = (selectedRoom: string): void => {
+        window.localStorage.setItem(`heatingcontrol.${this.instance}.roomSettings.selectedRoom`, selectedRoom);
+        this.setState({ roomSettingsSelectedRoom: selectedRoom });
+    };
+
+    handleSelectedFunctionChange = (selectedFunction: string): void => {
+        window.localStorage.setItem(`heatingcontrol.${this.instance}.roomSettings.selectedFunction`, selectedFunction);
+        this.setState({ roomSettingsSelectedFunction: selectedFunction });
+    };
+
     // Download current native config as JSON file
     onDownloadConfig = (): void => {
         try {
-            const data = this.state.native || {};
+            const data = this.removeLegacyRoomSettingsSelectors((this.state.native || {}) as ioBroker.AdapterConfig);
             const json = JSON.stringify(data, null, 2);
             const blob = new Blob([json], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -256,8 +306,9 @@ class App extends GenericApp<GenericAppProps, AppState> {
             try {
                 const text = reader.result as string;
                 const parsed = JSON.parse(text) as HeatingControlAdapterConfig;
+                const cleanNative = this.removeLegacyRoomSettingsSelectors(parsed);
                 // Set native and mark as changed
-                this.setState({ native: parsed as any, changed: this.getIsChanged(parsed as any) });
+                this.setState({ native: cleanNative, changed: this.getIsChanged(cleanNative) });
                  
                 alert(I18n.t('Configuration loaded from file'));
             } catch (err) {
@@ -294,9 +345,7 @@ class App extends GenericApp<GenericAppProps, AppState> {
                 native={this.state.native as HeatingControlAdapterConfig}
                 instance={this.instance}
                 adapterName={this.adapterName}
-                changeNative={(native): void =>
-                    this.setState({ native, changed: this.getIsChanged(native) })
-                }
+                changeNative={this.handleNativeChange}
                 themeType={this.state.themeType}
                 theme={this.state.theme}
                 themeName={this.state.themeName}
@@ -320,9 +369,7 @@ class App extends GenericApp<GenericAppProps, AppState> {
                 native={this.state.native as HeatingControlAdapterConfig}
                 instance={this.instance}
                 adapterName={this.adapterName}
-                changeNative={(native): void =>
-                    this.setState({ native, changed: this.getIsChanged(native) })
-                }
+                changeNative={this.handleNativeChange}
                 themeType={this.state.themeType}
                 theme={this.state.theme}
                 themeName={this.state.themeName}
@@ -346,9 +393,11 @@ class App extends GenericApp<GenericAppProps, AppState> {
                 native={this.state.native as HeatingControlAdapterConfig}
                 instance={this.instance}
                 adapterName={this.adapterName}
-                changeNative={(native): void =>
-                    this.setState({ native, changed: this.getIsChanged(native) })
-                }
+                changeNative={this.handleNativeChange}
+                selectedRoom={this.state.roomSettingsSelectedRoom}
+                selectedFunction={this.state.roomSettingsSelectedFunction}
+                onSelectedRoomChange={this.handleSelectedRoomChange}
+                onSelectedFunctionChange={this.handleSelectedFunctionChange}
                 themeType={this.state.themeType}
                 theme={this.state.theme}
                 themeName={this.state.themeName}
@@ -374,9 +423,7 @@ class App extends GenericApp<GenericAppProps, AppState> {
                 native={this.state.native as HeatingControlAdapterConfig}
                 instance={this.instance}
                 adapterName={this.adapterName}
-                changeNative={(native): void =>
-                    this.setState({ native, changed: this.getIsChanged(native) })
-                }
+                changeNative={this.handleNativeChange}
                 themeType={this.state.themeType}
                 theme={this.state.theme}
                 themeName={this.state.themeName}
@@ -401,9 +448,7 @@ class App extends GenericApp<GenericAppProps, AppState> {
                 native={this.state.native as HeatingControlAdapterConfig}
                 instance={this.instance}
                 adapterName={this.adapterName}
-                changeNative={(native): void =>
-                    this.setState({ native, changed: this.getIsChanged(native) })
-                }
+                changeNative={this.handleNativeChange}
                 themeType={this.state.themeType}
                 theme={this.state.theme}
                 themeName={this.state.themeName}
@@ -425,9 +470,7 @@ class App extends GenericApp<GenericAppProps, AppState> {
                 native={this.state.native as HeatingControlAdapterConfig}
                 instance={this.instance}
                 adapterName={this.adapterName}
-                changeNative={(native): void =>
-                    this.setState({ native, changed: this.getIsChanged(native) })
-                }
+                changeNative={this.handleNativeChange}
                 themeType={this.state.themeType}
                 theme={this.state.theme}
                 themeName={this.state.themeName}
@@ -472,7 +515,11 @@ class App extends GenericApp<GenericAppProps, AppState> {
             return (
                 <StyledEngineProvider injectFirst>
                     <ThemeProvider theme={this.state.theme}>
-                        <Loader themeType={this.state.themeType} />
+                        <CssBaseline />
+                        <Loader
+                            themeType={this.state.themeType}
+                            backgroundColor={this.state.theme.palette.background.default}
+                        />
                     </ThemeProvider>
                 </StyledEngineProvider>
             );
@@ -481,6 +528,8 @@ class App extends GenericApp<GenericAppProps, AppState> {
         return (
             <StyledEngineProvider injectFirst>
                 <ThemeProvider theme={this.state.theme}>
+                    <CssBaseline />
+                    <ScrollbarStyles theme={this.state.theme} />
                     <div
                         className="App"
                         style={{
@@ -497,9 +546,10 @@ class App extends GenericApp<GenericAppProps, AppState> {
                             onChange={this.onUploadChange}
                         />
 
-                        <AppBar position="static">
-                            <Box display="flex" alignItems="center" justifyContent="space-between">
-
+                        <AppBar
+                            position="static"
+                            sx={{ flexDirection: "row", alignItems: "center" }}
+                        >
                             <Tabs
                                 indicatorColor="secondary"
                                 value={this.state.selectedTab || tabs[0].name}
@@ -509,12 +559,19 @@ class App extends GenericApp<GenericAppProps, AppState> {
                                 }}
                                 variant="scrollable"
                                 scrollButtons="auto"
-                                sx={{ '&.Mui-indicator': styles.indicator }}
+                                sx={{
+                                    flexGrow: 1,
+                                    minWidth: 0,
+                                    "& .MuiTabs-indicator": styles.indicator(this.state.theme),
+                                }}
                             >
                                 {tabs.map(tab => (
                                     <Tab
                                         value={tab.name}
-                                        sx={{ '&.Mui-selected': styles.selected }}
+                                        sx={{
+                                            ...styles.tab(this.state.theme),
+                                            "&.Mui-selected": styles.selected(this.state.theme),
+                                        }}
                                         label={
                                             tab.icon ? (
                                                 <>
@@ -531,9 +588,8 @@ class App extends GenericApp<GenericAppProps, AppState> {
                                     />
                                 ))}
                             </Tabs>
-
-                            <Box display="flex" alignItems="center" pr={1}>
-                                <Tooltip title={I18n.t('Download configuration')}>
+                            <Box sx={{ display: "flex", alignItems: "center", pr: 1 }}>
+                                <Tooltip title={I18n.t("Download configuration")}>
                                     <IconButton
                                         color="inherit"
                                         onClick={this.onDownloadConfig}
@@ -543,7 +599,7 @@ class App extends GenericApp<GenericAppProps, AppState> {
                                         <CloudDownloadIcon />
                                     </IconButton>
                                 </Tooltip>
-                                <Tooltip title={I18n.t('Upload configuration')}>
+                                <Tooltip title={I18n.t("Upload configuration")}>
                                     <IconButton
                                         color="inherit"
                                         onClick={this.onUploadClick}
@@ -554,7 +610,6 @@ class App extends GenericApp<GenericAppProps, AppState> {
                                     </IconButton>
                                 </Tooltip>
                             </Box>
-                        </Box>
                         </AppBar>
                         <div style={this.isIFrame ? styles.tabContentIFrame : styles.tabContent}>
                             {this.renderTab()}
